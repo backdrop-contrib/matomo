@@ -8,7 +8,6 @@
  * Implements hook_admin_settings() for configuring the module.
  */
 function matomo_admin_settings_form($form_state) {
-  global $is_https;
   $config = config('matomo.settings');
 
   $form['account'] = array(
@@ -25,28 +24,14 @@ function matomo_admin_settings_form($form_state) {
     '#required' => TRUE,
     '#description' => t('The user account number is unique to the websites domain. Click the <strong>Settings</strong> link in your Matomo account, then the <strong>Websites</strong> tab and enter the appropriate site <strong>ID</strong> into this field.'),
   );
-  $form['account']['url_http'] = array(
+  $form['account']['url'] = array(
     '#type' => 'textfield',
-    '#title' => t('Matomo HTTP URL'),
-    '#default_value' => $config->get('url_http'),
+    '#title' => t('Matomo URL'),
+    '#default_value' => $config->get('url'),
     '#size' => 80,
     '#maxlength' => 255,
     '#required' => TRUE,
-    '#description' => t('The URL to your Matomo base directory. Example: "http://www.example.com/matomo/".'),
-  );
-  $form['account']['url_https'] = array(
-    '#type' => 'textfield',
-    '#title' => t('Matomo HTTPS URL'),
-    '#default_value' => $config->get('url_https'),
-    '#size' => 80,
-    '#maxlength' => 255,
-    '#description' => t('The URL to your Matomo base directory with SSL certificate installed. Required if you track a SSL enabled website. Example: "https://www.example.com/matomo/".'),
-    '#required' => $is_https,
-  );
-  // Required for automated form save testing only.
-  $form['account']['url_skiperror'] = array(
-    '#type' => 'hidden',
-    '#default_value' => FALSE,
+    '#description' => t('Enter the full URL of your Matomo directory, for example <code>https://analytics.example.com/</code>. On the same domain you can use a path starting with a slash, such as <code>/matomo/</code>. Use HTTPS whenever possible. HTTP is allowed only if this site also uses HTTP.'),
   );
 
   // Visibility settings.
@@ -431,7 +416,12 @@ function matomo_admin_settings_form($form_state) {
  *
  * Flush the page cache as the tracking code visibility could have changed.
  */
-function _matomo_admin_flush_cache() {
+function _matomo_admin_flush_cache($form, &$form_state) {
+  // The locally cached file has the same name for every Matomo installation.
+  $url_changed = $form['account']['url']['#default_value'] !== $form_state['values']['url'];
+  if ($form['advanced']['cache']['#default_value'] && (empty($form_state['values']['cache']) || $url_changed)) {
+    matomo_clear_js_cache();
+  }
   cache_flush('page');
 }
 
@@ -439,6 +429,8 @@ function _matomo_admin_flush_cache() {
  * Element validation callback.
  */
 function matomo_admin_settings_form_validate($form, &$form_state) {
+  global $is_https;
+
   // Custom variables validation.
   foreach ($form_state['values']['custom_var']['slots'] as $custom_var) {
     $form_state['values']['custom_var']['slots'][$custom_var['slot']]['name'] = trim($custom_var['name']);
@@ -459,41 +451,23 @@ function matomo_admin_settings_form_validate($form, &$form_state) {
   $form_state['values']['codesnippet_before'] = trim($form_state['values']['codesnippet_before']);
   $form_state['values']['codesnippet_after'] = trim($form_state['values']['codesnippet_after']);
 
-  $matomo_url = $form_state['values']['url_http'];
-  if ('/' != backdrop_substr($matomo_url, -1, 1)) {
-    $matomo_url = $matomo_url . '/';
-    $form_state['values']['url_http'] = $matomo_url;
+  $matomo_url = trim($form_state['values']['url']);
+  if (!_matomo_valid_url($matomo_url, $is_https)) {
+    form_set_error('url', t('Enter a full Matomo URL or a path starting with a single slash. HTTPS is required on HTTPS sites.'));
   }
-  $url = $matomo_url . 'matomo.php';
-  $result = backdrop_http_request($url);
-  if ($result->code != 200 && $form_state['values']['url_skiperror'] == FALSE) {
-    form_set_error('url_http', t('The validation of "@url" failed with error "@error" (HTTP code @code).', array(
-      '@url' => check_url($url),
-      '@error' => $result->error,
-      '@code' => $result->code,
-    )));
-  }
-
-  if (!empty($form_state['values']['url_https'])) {
-    $url = $form_state['values']['url_https'];
-    if ('/' != backdrop_substr($matomo_url, -1, 1)) {
-      $matomo_url = $matomo_url . '/';
-      $form_state['values']['url_https'] = $matomo_url;
+  else {
+    $form_state['values']['url'] = rtrim($matomo_url, '/') . '/';
+    if (empty($form['#matomo_skip_url_check'])) {
+      $url = _matomo_absolute_url($form_state['values']['url']) . 'matomo.php';
+      $result = backdrop_http_request($url);
+      if ($result->code != 200) {
+        form_set_error('url', t('The validation of "@url" failed with error "@error" (HTTP code @code).', array(
+          '@url' => $url,
+          '@error' => isset($result->error) ? $result->error : '',
+          '@code' => $result->code,
+        )));
+      }
     }
-    $url = $matomo_url . 'matomo.php';
-    $result = backdrop_http_request($url);
-    if ($result->code != 200 && $form_state['values']['url_skiperror'] == FALSE) {
-      form_set_error('url_https', t('The validation of "@url" failed with error "@error" (HTTP code @code).', array(
-        '@url' => check_url($url),
-        '@error' => $result->error,
-        '@code' => $result->code,
-      )));
-    }
-  }
-
-  // Delete obsolete local cache file.
-  if (empty($form_state['values']['cache']) && $form['advanced']['cache']['#default_value']) {
-    matomo_clear_js_cache();
   }
 
   // This is for the Newbie's who cannot read a text area description.

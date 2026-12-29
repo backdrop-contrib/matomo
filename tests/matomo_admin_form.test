@@ -15,7 +15,7 @@ class MatomoAdminFormTokenTest extends BackdropWebTestCase {
    * {@inheritdoc}
    */
   protected function setUp() {
-    parent::setUp(array('matomo'));
+    parent::setUp(array('matomo', 'matomo_testing'));
 
     // Basic setup for the "testing" profile.
     config_set('system.core', 'site_frontpage', 'node');
@@ -38,8 +38,7 @@ class MatomoAdminFormTokenTest extends BackdropWebTestCase {
   protected function testMatomoAdminFormTokenValidation() {
     $config = config('matomo.settings');
     $config->set('site_id', '5');
-    $config->set('url_http', 'http://example.com');
-    $config->set('url_https', 'https://example.com');
+    $config->set('url', 'https://example.com/');
     $config->save();
     $this->backdropGet('admin/config/system/matomo');
 
@@ -74,8 +73,7 @@ class MatomoAdminFormTokenTest extends BackdropWebTestCase {
       'custom_var[slots][1][value]' => '[site:slogan]',
     );
     $this->backdropPost(NULL, $edit, t('Save configuration'));
-    // Note that because of domain "example.com" we can not check for form
-    // success message, as this form will always fail unrelated to tokens.
+    $this->assertText('The configuration options have been saved.');
     $this->assertNoRaw(format_string($message_string, array(
       '%element-title' => 'Custom variable value #1',
       '@invalid-tokens' => '[site:slogan]',

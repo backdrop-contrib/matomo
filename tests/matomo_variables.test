@@ -25,6 +25,7 @@ class MatomoCustomVariablesTest extends BackdropWebTestCase {
     $ua_code = '3';
     $config = config('matomo.settings');
     $config->set('site_id', $ua_code);
+    $config->set('url', '/matomo/');
 
     // Basic test if the feature works.
     $custom_vars = array(

@@ -38,8 +38,7 @@ class MatomoRolesTest extends BackdropWebTestCase {
     $ua_code = '1';
     $config = config('matomo.settings');
     $config->set('site_id', $ua_code);
-    $config->set('url_http', 'http://example.com/matomo/');
-    $config->set('url_https', 'https://example.com/matomo/');
+    $config->set('url', 'https://example.com/matomo/');
 
     // Test if the default settings are working as expected.
     // Add to the selected roles only.

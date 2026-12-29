@@ -19,31 +19,23 @@ This module is compatible with Matomo 3.x, 4.x and 5.x.
 
 ## Usage
 
-In the settings page enter your Matomo website ID.
+At `admin/config/system/matomo`, enter your Matomo website ID and the
+URL of the directory that contains `matomo.js` and `matomo.php`.
 
-You will also need to define what user roles should be tracked.
-Simply tick the roles you would like to monitor.
+- For a separate Matomo server, enter the full URL including the scheme
+  and domain, for example `https://analytics.example.com/`.
+- On the same domain, you can use a path such as `/matomo/`. The leading
+  slash refers to the web server root, even if Backdrop is in a subdirectory.
 
-![Settings page](https://raw.githubusercontent.com/backdrop-contrib/matomo/1.x-2.x/screenshots/settings-page.webp)
+Use HTTPS whenever possible. A site using HTTPS cannot load Matomo over
+HTTP. An HTTP site can use either protocol.
 
-All pages will then have the required JavaScript added to the
-HTML footer can confirm this by viewing the page source from
-your browser.
+When upgrading, run the database updates. The module uses the previous
+Matomo HTTPS URL if set and otherwise keeps the Matomo HTTP URL.
 
-### HTTP URL vs. HTTPS URL
-
-If your website has https turned on, it is necessary that the Matomo install
- *also has https turned on*. This prevents "mixed content" warnings in browsers.
-
-It's absolutely OK and actually recommended that both url settings use https -
- if your Matomo install has it.
-Browsers load content via https from within a http page, but refuse to load http
- content from within a https page.
-
-Example:
-
-- Matomo HTTP URL: `https://matomo.example.com/`
-- Matomo HTTPS URL: `https://matomo.example.com/`
+Select the roles you would like to track. To confirm tracking is enabled,
+view the page source as a user with one of those roles and look for the
+Matomo tracking code.
 
 ## Custom variables
 

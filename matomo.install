@@ -29,13 +29,14 @@ function matomo_disable() {
  * Implements hook_requirements().
  */
 function matomo_requirements($phase) {
+  global $is_https;
   $requirements = array();
   $t = get_t();
 
   switch ($phase) {
     case 'runtime':
-      // Raise warning if Matomo user account has not been set yet.
-      if (empty(config_get('matomo.settings', 'site_id'))) {
+      // Tracking requires both a site ID and a valid Matomo directory.
+      if (empty(config_get('matomo.settings', 'site_id')) || !_matomo_valid_url(config_get('matomo.settings', 'url'), $is_https)) {
         $requirements['matomo'] = array(
           'title' => $t('Matomo module'),
           'description' => $t('Matomo module has not been configured yet. Please configure its settings from the <a href="@url">Matomo settings page</a>.', array('@url' => url('admin/config/system/matomo'))),
@@ -127,4 +128,26 @@ function matomo_update_1002() {
   $config->save();
 
   state_set('matomo_last_cache', $last_cache);
+}
+
+/**
+ * Use one Matomo directory for all requests, preferring the HTTPS URL.
+ */
+function matomo_update_1003() {
+  $config = config('matomo.settings');
+  $http_url = trim((string) $config->get('url_http'));
+  $url = trim((string) $config->get('url'));
+  if ($url === '') {
+    $url = trim((string) $config->get('url_https')) ?: $http_url;
+  }
+
+  // The local copy came from the HTTP URL. Disabled modules already cleared it.
+  if ($config->get('cache') && $http_url !== '' && $url !== $http_url && module_exists('matomo')) {
+    matomo_clear_js_cache();
+  }
+  $config->set('url', $url === '' ? '' : rtrim($url, '/') . '/');
+  $config->clear('url_http');
+  $config->clear('url_https');
+  $config->clear('url_skiperror');
+  $config->save();
 }

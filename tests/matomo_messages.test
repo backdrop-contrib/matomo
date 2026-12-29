@@ -24,6 +24,7 @@ class MatomoStatusMessagesTest extends BackdropWebTestCase {
   protected function testMatomoStatusMessages() {
     $config = config('matomo.settings');
     $config->set('site_id', '1');
+    $config->set('url', '/matomo/');
     // Enable tracking of error messages.
     $config->set('trackmessages', array('error' => 'error'));
     $config->save();

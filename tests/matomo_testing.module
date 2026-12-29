@@ -1,8 +1,16 @@
 <?php
 /**
  * @file
- * Helper module to test messages.
+ * Helper module for Matomo tests.
  */
+
+/**
+ * Implements hook_form_FORM_ID_alter().
+ */
+function matomo_testing_form_matomo_admin_settings_form_alter(&$form, &$form_state) {
+  // Exercise form validation without contacting an external Matomo server.
+  $form['#matomo_skip_url_check'] = TRUE;
+}
 
 /**
  * Implements hook_menu().

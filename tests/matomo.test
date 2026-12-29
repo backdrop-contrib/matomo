@@ -49,6 +49,10 @@ class MatomoBasicTest extends BackdropWebTestCase {
     // Check for setting page's presence.
     $this->backdropGet('admin/config/system/matomo');
     $this->assertRaw(t('Matomo site ID'), '[testMatomoConfiguration]: Settings page displayed.');
+    $this->assertFieldByName('url');
+    $this->assertNoFieldByName('url_http');
+    $this->assertNoFieldByName('url_https');
+    $this->assertNoFieldByName('url_skiperror');
 
     // User should have access to code snippets.
     $this->assertFieldByName('codesnippet_before');
@@ -68,6 +72,75 @@ class MatomoBasicTest extends BackdropWebTestCase {
   }
 
   /**
+   * Test directory validation and tracking with a root-relative URL.
+   */
+  protected function testMatomoUrl() {
+    global $base_root;
+    module_enable(array('matomo_testing'));
+    $this->assertTrue(_matomo_valid_url('https://example.com', TRUE));
+    $this->assertTrue(_matomo_valid_url('https://example.com', FALSE));
+    $this->assertTrue(_matomo_valid_url('http://example.com', FALSE));
+    $this->assertFalse(_matomo_valid_url('http://example.com', TRUE));
+    $this->assertTrue(_matomo_valid_url('/matomo/', TRUE));
+    $this->assertEqual(_matomo_absolute_url('/matomo/'), $base_root . '/matomo/');
+    $this->assertEqual(_matomo_absolute_url('https://example.com/'), 'https://example.com/');
+
+    $edit = array(
+      'site_id' => '5',
+      'noscript' => TRUE,
+    );
+    $invalid_urls = array(
+      'matomo/',
+      '//example.com/',
+      'ftp://example.com/',
+      '/matomo/?test',
+      '/matomo/#test',
+    );
+    foreach ($invalid_urls as $invalid) {
+      $edit['url'] = $invalid;
+      $this->backdropPost('admin/config/system/matomo', $edit, t('Save configuration'));
+      $this->assertText('Enter a full Matomo URL or a path starting with a single slash.');
+    }
+
+    $edit['url'] = ' /matomo ';
+    $this->backdropPost('admin/config/system/matomo', $edit, t('Save configuration'));
+    $this->assertText('The configuration options have been saved.');
+    $this->assertFieldByName('url', '/matomo/');
+    $this->backdropGet('');
+    $this->assertRaw('var u=' . backdrop_json_encode('/matomo/') . ';');
+    $this->assertRaw('g.src=u+"matomo.js";');
+    $this->assertRaw('src="/matomo/matomo.php?idsite=5&amp;rec=1"');
+
+    $edit['url'] = 'https://analytics.example.com';
+    $this->backdropPost('admin/config/system/matomo', $edit, t('Save configuration'));
+    $this->assertText('The configuration options have been saved.');
+    $this->assertFieldByName('url', 'https://analytics.example.com/');
+  }
+
+  /**
+   * Test migration of the two legacy URL settings.
+   */
+  protected function testMatomoUrlUpdate() {
+    module_load_install('matomo');
+    $config = config('matomo.settings');
+    $config->set('url_http', 'http://example.com/');
+    $config->set('url_https', 'https://example.com/matomo');
+    $config->save();
+    matomo_update_1003();
+    $this->assertEqual(config_get('matomo.settings', 'url'), 'https://example.com/matomo/');
+    $this->assertNull(config_get('matomo.settings', 'url_http'));
+    $this->assertNull(config_get('matomo.settings', 'url_https'));
+
+    $config = config('matomo.settings');
+    $config->clear('url');
+    $config->set('url_http', 'http://example.com/');
+    $config->set('url_https', '');
+    $config->save();
+    matomo_update_1003();
+    $this->assertEqual(config_get('matomo.settings', 'url'), 'http://example.com/');
+  }
+
+  /**
    * Test page visibility.
    */
   protected function testMatomoPageVisibility() {
@@ -75,8 +148,7 @@ class MatomoBasicTest extends BackdropWebTestCase {
     $config = config('matomo.settings');
 
     $config->set('site_id', $ua_code);
-    $config->set('url_http', 'http://example.com/matomo/');
-    $config->set('url_https', 'https://example.com/matomo/');
+    $config->set('url', 'https://example.com/matomo/');
 
     // Show tracking on "every page except the listed pages".
     $config->set('visibility_pages', 0);
@@ -140,8 +212,7 @@ class MatomoBasicTest extends BackdropWebTestCase {
     $ua_code = '2';
     $config = config('matomo.settings');
     $config->set('site_id', $ua_code);
-    $config->set('url_http', 'http://example.com/matomo/');
-    $config->set('url_https', 'https://example.com/matomo/');
+    $config->set('url', 'https://example.com/matomo/');
 
     // Show tracking code on every page except the listed pages.
     $config->set('visibility_pages', 0);
@@ -153,7 +224,7 @@ class MatomoBasicTest extends BackdropWebTestCase {
     <script type="text/javascript">
     var _paq = _paq || [];
     (function(){
-        var u=(("https:" == document.location.protocol) ? "https://{$MATOMO_URL}" : "http://{$MATOMO_URL}");
+        var u="https://example.com/matomo/";
         _paq.push(['setSiteId', {$IDSITE}]);
         _paq.push(['setTrackerUrl', u+'matomo.php']);
         _paq.push(['trackPageView']);
@@ -175,6 +246,8 @@ class MatomoBasicTest extends BackdropWebTestCase {
     $config->save();
     $this->backdropGet('');
     $this->assertRaw('u+"matomo.php"', '[testMatomoTrackingCode]: Latest tracking code used.');
+    $this->assertRaw('var u=' . backdrop_json_encode('https://example.com/matomo/') . ';');
+    $this->assertNoRaw('document.location.protocol');
 
     // Test if tracking of User ID is enabled.
     $config->set('trackuserid', 1);
@@ -225,8 +298,7 @@ class MatomoBasicTest extends BackdropWebTestCase {
     $config = config('matomo.settings');
     $config->set('site_id', '5');
     $config->set('noscript', FALSE);
-    $config->set('url_http', 'https://example.com/');
-    $config->set('url_https', 'https://example.com/');
+    $config->set('url', 'https://example.com/');
     $config->save();
     $fallback_code = '<!-- Matomo --><noscript><p><img src="https://example.com/matomo.php?idsite=5&amp;rec=1" style="border:0" alt="" /></p></noscript><!-- End Matomo -->';
 

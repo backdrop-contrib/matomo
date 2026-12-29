@@ -27,8 +27,7 @@ class MatomoCustomUrls extends BackdropWebTestCase {
 
     $config = config('matomo.settings');
     $config->set('site_id', $ua_code);
-    $config->set('url_http', 'http://example.com/matomo/');
-    $config->set('url_https', 'https://example.com/matomo/');
+    $config->set('url', 'https://example.com/matomo/');
     $config->save();
 
     $this->backdropGet('user/password', array('query' => array('name' => 'foo')));

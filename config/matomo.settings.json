@@ -1,8 +1,7 @@
 {
     "_config_name": "matomo.settings",
     "site_id": "",
-    "url_http": "",
-    "url_https": "",
+    "url": "",
     "domain_mode": 0,
     "visibility_pages": 0,
     "visibility_roles": 0,

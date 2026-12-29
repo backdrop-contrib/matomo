@@ -105,8 +105,11 @@ function matomo_preprocess_page(&$variables) {
   // 3. Check if we should track the currently active user's role.
   if (preg_match('/^\d{1,}$/', $id) && (_matomo_visibility_pages() || in_array($status, $trackable_status_codes)) && _matomo_visibility_user($user)) {
 
-    $url_http = $config->get('url_http');
-    $url_https = $config->get('url_https');
+    $matomo_url = $config->get('url');
+    if (!_matomo_valid_url($matomo_url, $is_https)) {
+      return;
+    }
+    $matomo_url = rtrim($matomo_url, '/') . '/';
     $scope = $config->get('js_scope');
 
     $set_custom_url = '';
@@ -248,7 +251,7 @@ function matomo_preprocess_page(&$variables) {
     // @see https://matomo.org/docs/javascript-tracking/#toc-asynchronous-tracking
     $script = 'var _paq = _paq || [];';
     $script .= '(function(){';
-    $script .= 'var u=(("https:" == document.location.protocol) ? "' . check_url($url_https) . '" : "' . check_url($url_http) . '");';
+    $script .= 'var u=' . backdrop_json_encode($matomo_url) . ';';
     $script .= '_paq.push(["setSiteId", ' . backdrop_json_encode($config->get('site_id')) . ']);';
     $script .= '_paq.push(["setTrackerUrl", u+"matomo.php"]);';
 
@@ -351,7 +354,7 @@ function matomo_preprocess_page(&$variables) {
     $script .= 'g.async=true;';
 
     // Should a local cached copy of the tracking code be used?
-    if ($config->get('cache') && $url = _matomo_cache($url_http . 'matomo.js')) {
+    if ($config->get('cache') && $url = _matomo_cache(_matomo_absolute_url($matomo_url) . 'matomo.js')) {
       // A dummy query-string is added to filenames, to gain control over
       // browser-caching. The string changes on every update or full cache
       // flush, forcing browsers to load a new copy of the files, as the
@@ -372,8 +375,7 @@ function matomo_preprocess_page(&$variables) {
 
     // Add the noscript fallback markup to the page_bottom string.
     if ($config->get('noscript')) {
-      $src_url = ($is_https && !empty($url_https)) ? check_url($url_https) : check_url($url_http);
-      $src_url = rtrim($src_url, '/') . "/matomo.php?idsite=$id&amp;rec=1";
+      $src_url = check_url($matomo_url) . "matomo.php?idsite=$id&amp;rec=1";
       $img = '<img src="' . $src_url . '" style="border:0" alt="" />';
       $variables['page_bottom'] .= "<!-- Matomo --><noscript><p>$img</p></noscript><!-- End Matomo -->";
     }
@@ -478,10 +480,12 @@ function matomo_user_presave($account) {
  * Implements hook_cron().
  */
 function matomo_cron() {
+  global $is_https;
   $config = config('matomo.settings');
+  $matomo_url = $config->get('url');
   // Regenerate the matomo.js every day.
-  if (REQUEST_TIME - state_get('matomo_last_cache', 0) >= 86400 && $config->get('cache')) {
-    _matomo_cache($config->get('url_http') . 'matomo.js', TRUE);
+  if ($config->get('cache') && REQUEST_TIME - state_get('matomo_last_cache', 0) >= 86400 && _matomo_valid_url($matomo_url, $is_https)) {
+    _matomo_cache(_matomo_absolute_url($matomo_url) . 'matomo.js', TRUE);
     state_set('matomo_last_cache', REQUEST_TIME);
   }
 }
@@ -767,6 +771,47 @@ function _matomo_get_hierarchy_titles() {
 }
 
 /**
+ * Checks whether the Matomo directory can be used on the current site.
+ *
+ * @param string $url
+ *   The URL or root-relative directory to check.
+ * @param bool $is_https
+ *   Whether the site is using HTTPS.
+ *
+ * @return bool
+ *   TRUE if the directory is valid and will not cause mixed content.
+ */
+function _matomo_valid_url($url, $is_https) {
+  // Both matomo.php and matomo.js must be appended to the directory.
+  if (empty($url) || strpbrk($url, '?#') !== FALSE) {
+    return FALSE;
+  }
+  if ($url[0] === '/') {
+    return strpos($url, '//') !== 0 && valid_url($url);
+  }
+  if (strpos($url, 'https://') !== 0 && ($is_https || strpos($url, 'http://') !== 0)) {
+    return FALSE;
+  }
+  $parts = parse_url($url);
+  return isset($parts['host']) && !isset($parts['user']) && valid_url($url, TRUE);
+}
+
+/**
+ * Expands a root-relative Matomo URL for server-side HTTP requests.
+ *
+ * @param string $url
+ *   The validated Matomo directory.
+ *
+ * @return string
+ *   An absolute URL, independent of Backdrop's installation path.
+ */
+function _matomo_absolute_url($url) {
+  global $base_root;
+  $url = rtrim($url, '/') . '/';
+  return $url[0] === '/' ? $base_root . $url : $url;
+}
+
+/**
  * Helper function to make sure the request is only done once.
  *
  * @return array
@@ -775,9 +820,7 @@ function _matomo_get_hierarchy_titles() {
 function _matomo_check_url_reachable() {
   static $result;
   if (empty($result)) {
-    $config = config('matomo.settings');
-    // HTTPS preferred.
-    $url = !empty($config->get('url_https')) ? $config->get('url_https') : $config->get('url_http');
+    $url = _matomo_absolute_url(config_get('matomo.settings', 'url'));
     $response = backdrop_http_request($url, array(
       'max_redirects' => 0,
       'timeout' => 3,
